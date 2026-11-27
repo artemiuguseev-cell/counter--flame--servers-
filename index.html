@@ -1,0 +1,279 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Counter Flame Servers</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #080d18;
+    color: white;
+}
+header {
+    padding: 25px 15px;
+    text-align: center;
+    background: linear-gradient(135deg,#101d38,#102d55);
+    border-bottom: 1px solid #203b63;
+}
+header h1 { margin: 0; font-size: 27px; color: #55aaff; }
+header p { color: #9aabc4; }
+.container { width: 92%; max-width: 750px; margin: 25px auto; }
+.panel {
+    background: #111b2d;
+    padding: 20px;
+    border-radius: 14px;
+    border: 1px solid #243653;
+    margin-bottom: 22px;
+}
+h2 { margin-top: 0; color: #69b4ff; }
+input,select {
+    width: 100%;
+    padding: 14px;
+    margin: 7px 0;
+    border: 1px solid #304767;
+    border-radius: 9px;
+    background: #091323;
+    color: white;
+    font-size: 15px;
+}
+button {
+    border: none;
+    padding: 13px 17px;
+    border-radius: 9px;
+    background: #1677e8;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 15px;
+}
+button:disabled { opacity: .5; }
+.add-button,.copy-button { width: 100%; margin-top: 10px; }
+.room {
+    background: #111b2d;
+    border: 1px solid #243653;
+    border-radius: 13px;
+    padding: 17px;
+    margin-bottom: 13px;
+}
+.room h3 { margin-top: 0; color: #70baff; }
+.info { color: #b7c5d9; font-size: 14px; line-height: 1.8; }
+.code {
+    background: #07101e;
+    padding: 12px;
+    border-radius: 8px;
+    margin: 12px 0;
+    color: #64d5ff;
+    word-break: break-all;
+}
+.copy-button { background: #145caa; }
+.status {
+    text-align: center;
+    color: #9db1cc;
+    font-size: 13px;
+    margin: 15px 0;
+}
+.empty { text-align: center; padding: 25px; color: #8294ae; }
+footer { text-align: center; color: #657894; padding: 25px; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<header>
+    <h1>COUNTER FLAME</h1>
+    <p>PUBLIC SERVERS</p>
+</header>
+
+<div class="container">
+    <div class="panel">
+        <h2>Добавить комнату</h2>
+
+        <input id="roomName" placeholder="Название комнаты">
+
+        <select id="roomMap">
+            <option value="">Выбери карту</option>
+            <option value="Dust 2">Dust 2</option>
+            <option value="Mirage">Mirage</option>
+            <option value="Inferno">Inferno</option>
+            <option value="Nuke">Nuke</option>
+            <option value="Другой">Другая карта</option>
+        </select>
+
+        <select id="roomMode">
+            <option value="">Выбери режим</option>
+            <option value="5 на 5">5 на 5</option>
+            <option value="2 на 2">2 на 2</option>
+            <option value="1 на 1">1 на 1</option>
+            <option value="Свободный режим">Свободный режим</option>
+        </select>
+
+        <input id="roomCode" placeholder="Код комнаты">
+
+        <button class="add-button" id="addButton" onclick="createRoom()">
+            + Опубликовать комнату
+        </button>
+
+        <div class="status" id="formStatus"></div>
+    </div>
+
+    <h2>Доступные комнаты</h2>
+    <div class="status" id="connectionStatus">Подключение...</div>
+    <div id="rooms">
+        <div class="empty">Загрузка комнат...</div>
+    </div>
+</div>
+
+<footer>
+    Counter Flame Public Servers<br>
+    Неофициальный каталог игровых комнат
+</footer>
+
+<script>
+const SUPABASE_URL = "https://mxqgyxjnhcljplcntkyf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_-y0_jEWgZAdg9EZzOs60TQ_qFJvWIMt";
+
+const db = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[char]);
+}
+
+async function loadRooms() {
+    const container = document.getElementById("rooms");
+
+    const { data, error } = await db
+        .from("rooms")
+        .select("id,name,map,mode,code,created_at,expires_at")
+        .order("created_at", { ascending: false });
+
+    if (error) {
+        document.getElementById("connectionStatus").textContent =
+            "Ошибка загрузки: " + error.message;
+        return;
+    }
+
+    const now = Date.now();
+    const activeRooms = (data || []).filter(room =>
+        !room.expires_at ||
+        new Date(room.expires_at).getTime() > now
+    );
+
+    document.getElementById("connectionStatus").textContent =
+        "Подключено! Комнат найдено: " + activeRooms.length;
+
+    if (activeRooms.length === 0) {
+        container.innerHTML =
+            '<div class="empty">Пока комнат нет. Добавь первую!</div>';
+        return;
+    }
+
+    container.innerHTML = activeRooms.map(room => `
+        <div class="room">
+            <h3>${escapeHTML(room.name)}</h3>
+            <div class="info">
+                Карта: ${escapeHTML(room.map)}<br>
+                Режим: ${escapeHTML(room.mode)}
+            </div>
+            <div class="code">
+                Код: ${escapeHTML(room.code)}
+            </div>
+            <button class="copy-button"
+                onclick="copyCode('${encodeURIComponent(room.code)}')">
+                Скопировать код
+            </button>
+        </div>
+    `).join("");
+}
+
+async function createRoom() {
+    const name = document.getElementById("roomName").value.trim();
+    const map = document.getElementById("roomMap").value;
+    const mode = document.getElementById("roomMode").value;
+    const code = document.getElementById("roomCode").value.trim();
+
+    const status = document.getElementById("formStatus");
+    const button = document.getElementById("addButton");
+
+    if (!name || !map || !mode || !code) {
+        status.textContent = "Заполни все поля!";
+        return;
+    }
+
+    if (name.length > 50 || code.length > 100) {
+        status.textContent = "Слишком длинное название или код.";
+        return;
+    }
+
+    button.disabled = true;
+    status.textContent = "Публикуем комнату...";
+
+    try {
+        const expiresAt = new Date(
+            Date.now() + 6 * 60 * 60 * 1000
+        ).toISOString();
+
+        const { error } = await db
+            .from("rooms")
+            .insert([{
+                name,
+                map,
+                mode,
+                code,
+                expires_at: expiresAt
+            }]);
+
+        if (error) throw error;
+
+        document.getElementById("roomName").value = "";
+        document.getElementById("roomMap").value = "";
+        document.getElementById("roomMode").value = "";
+        document.getElementById("roomCode").value = "";
+
+        status.textContent = "Комната опубликована!";
+        await loadRooms();
+
+    } catch (error) {
+        status.textContent = "Ошибка: " + error.message;
+    }
+
+    button.disabled = false;
+}
+
+async function copyCode(encodedCode) {
+    const code = decodeURIComponent(encodedCode);
+
+    try {
+        await navigator.clipboard.writeText(code);
+        alert("Код скопирован!");
+    } catch (error) {
+        alert("Не удалось скопировать код: " + code);
+    }
+}
+
+async function start() {
+    try {
+        await loadRooms();
+        setInterval(loadRooms, 30000);
+    } catch (error) {
+        document.getElementById("connectionStatus").textContent =
+            "Ошибка подключения: " + error.message;
+    }
+}
+
+start();
+</script>
+</body>
+</html>
